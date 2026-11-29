@@ -922,6 +922,7 @@ def test_render_schema__discriminated_union_with_default__preselects_matching_al
     app = run_wizard(DiscriminatedSettings)
 
     assert [box.index for box in app.selectbox] == [1]
-    assert [(field.label, field.value) for field in app.text_input] == [("Type", "B")]
+    # The discriminator field is a single constant, so it is fixed without a widget.
+    assert [(field.label, field.value) for field in app.text_input] == []
     assert [(field.label, field.value) for field in app.number_input] == [("Age", 7)]
     assert app.session_state["result"] == {"variant": {"type": "B", "age": 7}}

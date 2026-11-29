@@ -71,12 +71,13 @@ def test_init__unresolved_schema__inlines_nested_model() -> None:
     assert "nested_property" in nested.properties
 
 
-def test_init__schema_without_defs__raises_missing_reference_map_error() -> None:
-    """Test that creating a backend from a schema document loaded without `$defs` fails with the resolution error."""
+def test_init__schema_without_defs__resolves_without_reference_map() -> None:
+    """Test that creating a backend from a schema document loaded without `$defs` resolves without a map."""
     schema = SettingsSchema.from_spec({"type": "object", "properties": {"a": {"type": "string"}}})
 
-    with pytest.raises(ValueError, match="No reference map provided"):
-        RecordingBackend(schema)
+    backend = RecordingBackend(schema)
+
+    assert backend.schema is not None
 
 
 def test_render_schema__required_property__renders_in_declaration_order_with_required_flag() -> None:

@@ -43,6 +43,11 @@ def test_input_type_is_complex(input_type: InputType, expected_is_complex: bool)
         (Schema(type=DataType.STRING, format="uuid"), InputType.UUID),
         (Schema(type=DataType.STRING, format="ipv4"), InputType.IPV4),
         (Schema(type=DataType.STRING, format="ipv6"), InputType.IPV6),
+        (Schema(type=DataType.STRING, format="date"), InputType.DATE),
+        (Schema(type=DataType.STRING, format="date-time"), InputType.DATETIME),
+        (Schema(type=DataType.STRING, format="time"), InputType.TIME),
+        (Schema(type=DataType.STRING, format="duration"), InputType.DURATION),
+        (Schema(type=DataType.STRING, format="path"), InputType.FILE_PATH),
         (Schema(type=DataType.STRING), InputType.TEXT),
         (Schema(type=DataType.NUMBER), InputType.FLOAT),
         (Schema(type=DataType.INTEGER), InputType.INTEGER),
@@ -89,6 +94,10 @@ def test_input_type_is_complex(input_type: InputType, expected_is_complex: bool)
             InputType.DISCRIMINATED_UNION,
         ),
         (
+            Schema(type=DataType.STRING, const="only"),
+            InputType.ENUM,
+        ),
+        (
             Schema(
                 anyOf=[
                     Schema(type=DataType.STRING),
@@ -116,3 +125,13 @@ def test_property_to_input_type__json_schema__returns_correct_input_type(
     input_type = property_to_input_type(json_schema)
 
     assert input_type == expected_input_type
+
+
+def test_property_to_input_type__const__classifies_as_enum_with_single_option() -> None:
+    """Test that a single constant value classifies as enum with that option set."""
+    prop = Schema(type=DataType.STRING, const="only")
+
+    input_type = property_to_input_type(prop)
+
+    assert input_type == InputType.ENUM
+    assert prop.enum == ["only"]

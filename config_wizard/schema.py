@@ -98,12 +98,13 @@ class SettingsSchema(Schema):
         if ref_map is None:
             ref_map = self._ref_map
 
-        if ref_map is None:
-            raise ValueError("No reference map provided for resolving references.")
-
         def _resolve(obj: Any) -> Any:
             if isinstance(obj, dict):
                 if "$ref" in obj:
+                    # A reference can only be resolved when a map is available;
+                    # a schema without any `$ref` resolves even without a map.
+                    if ref_map is None:
+                        raise ValueError("No reference map provided for resolving references.")
                     ref_key = obj["$ref"].split("/")[-1]
                     if ref_key not in ref_map:
                         raise KeyError(f"Reference '{ref_key}' not found in ref_map.")
