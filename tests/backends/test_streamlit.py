@@ -847,6 +847,30 @@ def test_render_schema__nested_object__shows_titled_group_with_its_fields_in_ord
     ]
 
 
+def test_render_schema__object_default_fills_fields__overriding_field_defaults(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that an object default fills its fields, overriding each field's own default."""
+    app = run_wizard(
+        object_spec(
+            {
+                "db": {
+                    "type": "object",
+                    "properties": {
+                        "host": {"type": "string", "default": "localhost"},
+                        "port": {"type": "integer", "default": 5432},
+                    },
+                    "default": {"host": "example.org"},
+                }
+            }
+        )
+    )
+
+    assert [(field.label, field.value) for field in app.text_input] == [("Host", "example.org")]
+    assert [(field.label, field.value) for field in app.number_input] == [("Port", 5432)]
+    assert app.session_state["result"] == {"db": {"host": "example.org", "port": 5432}}
+
+
 def test_render_schema__optional_integer__offers_integer_and_null_alternatives(
     run_wizard: Callable[..., "AppTest"],
 ) -> None:
@@ -899,3 +923,5 @@ def test_render_schema__discriminated_union_with_default__preselects_matching_al
 
     assert [box.index for box in app.selectbox] == [1]
     assert [(field.label, field.value) for field in app.text_input] == [("Type", "B")]
+    assert [(field.label, field.value) for field in app.number_input] == [("Age", 7)]
+    assert app.session_state["result"] == {"variant": {"type": "B", "age": 7}}

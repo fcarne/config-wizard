@@ -127,6 +127,34 @@ def test_resolve_ref__valid_ref__returns_correct_value() -> None:
     }
 
 
+def test_resolve_ref__ref_with_sibling_default__keeps_default() -> None:
+    """Test that a `$ref` node carrying a sibling `default` keeps it after resolution."""
+
+    spec = {
+        "type": "object",
+        "properties": {
+            "db": {"$ref": "#/$defs/Db", "default": {"host": "example.org"}},
+        },
+        "$defs": {
+            "Db": {
+                "type": "object",
+                "title": "Db",
+                "properties": {
+                    "host": {"type": "string", "default": "localhost"},
+                    "port": {"type": "integer", "default": 5432},
+                },
+            }
+        },
+    }
+
+    schema = SettingsSchema.from_spec(spec)
+    resolved_schema = schema.resolve_refs()
+
+    dumped = resolved_schema.model_dump(exclude_unset=True)["properties"]["db"]
+    assert dumped["default"] == {"host": "example.org"}
+    assert dumped["properties"]["host"]["default"] == "localhost"
+
+
 def test_resolve_ref__pass_ref_map__returns_correct_value() -> None:
     """Test that resolve_refs returns the correct value when a ref_map is passed."""
 
