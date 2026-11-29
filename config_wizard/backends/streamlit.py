@@ -60,6 +60,38 @@ class _SelectboxKwargs(TypedDict, total=False):
     format_func: Callable[[str], str] | None
 
 
+def _renders_collection_controls(property_schema: ResolvedSchema) -> bool:
+    """
+    Determine whether a schema can render a collection control.
+
+    Walks properties, collection items, union alternatives and additional-properties schemas,
+    because any of them can contain a sequence, dict or additional-properties section.
+
+    Args:
+        property_schema (ResolvedSchema): The schema to inspect.
+
+    Returns:
+        bool: Whether rendering the schema can reach a collection control.
+    """
+    input_type = property_to_input_type(property_schema)
+
+    if input_type in {InputType.LIST, InputType.TUPLE, InputType.SET, InputType.DICT}:
+        return True
+
+    if input_type == InputType.OBJECT:
+        if property_schema.additionalProperties:
+            return True
+        return any(_renders_collection_controls(prop) for prop in (property_schema.properties or {}).values())
+
+    if input_type in {InputType.UNION, InputType.DISCRIMINATED_UNION}:
+        return any(
+            _renders_collection_controls(alternative)
+            for alternative in (property_schema.anyOf or property_schema.oneOf or [])
+        )
+
+    return False
+
+
 def _is_add_button_disabled(property_schema: ResolvedSchema, current_length: int) -> bool:
     """Determine if the add button should be displayed based on the schema and current length."""
     if property_schema.readOnly:
@@ -103,6 +135,8 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
     _row_ids_key: str
     _row_ids: dict[str, list[str]]
     _run_id: int
+    _generation_key: str
+    _generation: int
 
     def __init__(
         self,
@@ -127,9 +161,42 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
         self._run_id = st.session_state.setdefault("run_id", 0)
         self._state_key = f"{self.key}-data"
         self._row_ids_key = f"{self.key}-row-ids"
+        self._generation_key = f"{self.key}-generation"
+        self._generation = st.session_state.setdefault(self._generation_key, 0)
         self._row_ids = st.session_state.setdefault(self._row_ids_key, {})
 
+        self._remove_stale_widget_state()
+
         return st.session_state.setdefault(self._state_key, {})
+
+    def _widget_key_prefix(self) -> str:
+        """
+        Return the prefix shared by this wizard's widget keys.
+
+        Returns:
+            str: The widget key prefix for the current generation.
+        """
+        return f"{self._run_id}-{len(self.key)}-{self.key}-g{self._generation}-"
+
+    def _remove_stale_widget_state(self) -> None:
+        """Remove widget state left by earlier generations of this wizard."""
+        generation_prefix = f"{self._run_id}-{len(self.key)}-{self.key}-g"
+        current_prefix = self._widget_key_prefix()
+
+        for session_key in list(st.session_state.keys()):
+            if (
+                isinstance(session_key, str)
+                and session_key.startswith(generation_prefix)
+                and not session_key.startswith(current_prefix)
+            ):
+                del st.session_state[session_key]
+
+    def _reset_after_formless_submit(self) -> None:
+        """Clear this wizard's values and rows, and start a fresh widget generation."""
+        self.state.clear()
+        self._row_ids.clear()
+        self._generation += 1
+        st.session_state[self._generation_key] = self._generation
 
     def _new_row_id(self) -> str:
         """
@@ -166,7 +233,7 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
                 state[part] = value
                 return
 
-            if part not in state:
+            if part not in state or not isinstance(state[part], MutableMapping):
                 state[part] = {}
             state = state[part]
 
@@ -175,13 +242,15 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
 
         key_parts = key.split(KEY_SEPARATOR)
         for i, part in enumerate(key_parts):
+            if not isinstance(state, MutableMapping):
+                return None
             if i == len(key_parts) - 1:
                 if part not in state:
                     return None
                 return state[part]
 
             if part not in state:
-                state[part] = {}
+                return None
             state = state[part]
 
         return None
@@ -200,7 +269,7 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
             _DefaultStreamlitInputKwargs: The default arguments for the input widget.
         """
         return _DefaultStreamlitInputKwargs(
-            key=f"{self._run_id}-{self.key}-{property_key}",
+            key=f"{self._widget_key_prefix()}{property_key}",
             label=property_schema.title or property_key,
             label_visibility="collapsed" if is_item else "visible",
             disabled=property_schema.readOnly or False,
@@ -1035,6 +1104,22 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
             T: The result of the submit function, if provided. Otherwise, returns the user input data as a dictionary.
 
         """
+
+        if _renders_collection_controls(self.schema):
+            if show_title:
+                self.container.subheader(self.schema.title)
+            if self.schema.description:
+                self.container.markdown(self.schema.description)
+
+            output_data = self.render_schema()
+
+            if self.container.button(label=submit_text, key=f"{self._widget_key_prefix()}save"):
+                result = submit_fn(output_data, *args, **kwargs)
+                if clear_on_submit:
+                    self._reset_after_formless_submit()
+                return result
+
+            return None
 
         with self.container.form(key=self.key, clear_on_submit=clear_on_submit):
             if show_title:
