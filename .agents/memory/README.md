@@ -5,4 +5,5 @@ This directory holds memory imported from Claude Code. It is referenced by
 
 - `MEMORY.md` — index.
 - `feedback-commit-messages.md` — commit message style (single subject line).
+- `feedback-git-workflow.md` — commit, push and open a pull request after verified work.
 - `project-openspec-baseline.md` — history of OpenSpec baseline work.

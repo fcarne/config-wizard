@@ -32,6 +32,25 @@ def object_spec(properties: dict[str, Any], **extra: Any) -> dict[str, Any]:
     return {"type": "object", "$defs": {}, "properties": properties, **extra}
 
 
+def main_element_types(app: "AppTest") -> list[str]:
+    return [element.type for element in app.main.children.values()]
+
+
+def save_button(app: "AppTest") -> Any:
+    return next(button for button in app.button if button.label == "Save")
+
+
+def two_formless_wizards_app(spec) -> None:
+    import streamlit as st
+
+    from config_wizard.backends.streamlit import StreamlitSettingsWizard
+    from config_wizard.schema import SettingsSchema
+
+    st.session_state["results"] = {
+        key: StreamlitSettingsWizard(SettingsSchema.from_spec(spec), key=key).render_wizard() for key in ("a", "b")
+    }
+
+
 def two_wizards_app(spec) -> None:
     import streamlit as st
 
@@ -141,6 +160,274 @@ def test_render_wizard__submitted_with_submit_function__returns_its_result(
 
     assert app.session_state["result"] == tmp_path / "settings.txt"
     assert (tmp_path / "settings.txt").read_text() == "{'host': 'localhost'}"
+
+
+def test_render_wizard__formless_default_options__shows_title_description_and_save_button(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that a formless wizard shows the schema title, description and a Save button."""
+    app = run_wizard(
+        object_spec(
+            {"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}},
+            title="AppSettings",
+            description="Main settings",
+        ),
+        render="render_wizard",
+    )
+
+    assert app.subheader[0].value == "AppSettings"
+    assert app.markdown[0].value == "Main settings"
+    assert [button.label for button in app.button if button.label == "Save"] == ["Save"]
+    assert "form" not in main_element_types(app)
+
+
+def test_render_wizard__every_collection_kind__renders_formless(run_wizard: Callable[..., "AppTest"]) -> None:
+    """Test that a schema with every collection kind renders without a form."""
+    app = run_wizard(
+        object_spec(
+            {
+                "xs": {"type": "array", "items": {"type": "string"}},
+                "tags": {"type": "array", "uniqueItems": True, "items": {"type": "integer"}},
+                "pair": {
+                    "type": "array",
+                    "prefixItems": [{"type": "integer"}, {"type": "string"}],
+                    "minItems": 2,
+                    "maxItems": 2,
+                },
+                "counts": {"type": "object", "additionalProperties": {"type": "integer"}},
+            },
+            additionalProperties={"type": "integer"},
+        ),
+        render="render_wizard",
+    )
+
+    assert "form" not in main_element_types(app)
+    assert save_button(app).label == "Save"
+
+
+def test_render_wizard__nested_collection__renders_formless(run_wizard: Callable[..., "AppTest"]) -> None:
+    """Test that a collection inside a nested object makes the wizard formless."""
+    app = run_wizard(
+        object_spec(
+            {
+                "db": {
+                    "type": "object",
+                    "properties": {"hosts": {"type": "array", "items": {"type": "string"}}},
+                }
+            }
+        ),
+        render="render_wizard",
+    )
+
+    assert "form" not in main_element_types(app)
+
+
+def test_render_wizard__collection_in_union_alternative__renders_formless(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that a collection in any union alternative makes the wizard formless even before it is selected."""
+    app = run_wizard(
+        object_spec(
+            {
+                "choice": {
+                    "anyOf": [
+                        {"type": "integer"},
+                        {
+                            "type": "object",
+                            "properties": {"xs": {"type": "array", "items": {"type": "string"}}},
+                        },
+                    ]
+                }
+            }
+        ),
+        render="render_wizard",
+    )
+
+    assert "form" not in main_element_types(app)
+
+    app.selectbox[0].set_value("object").run()
+
+    assert "form" not in main_element_types(app)
+    assert add_item_button(app).label == "Add Item"
+
+
+def test_render_wizard__formless_not_saved__returns_nothing(run_wizard: Callable[..., "AppTest"]) -> None:
+    """Test that a formless wizard returns nothing until the user presses Save."""
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+    )
+
+    assert app.session_state["result"] is None
+
+
+def test_render_wizard__formless_saved_with_submit_function__returns_its_result(
+    run_wizard: Callable[..., "AppTest"], tmp_path: Path
+) -> None:
+    """Test that saving a formless wizard returns what the caller's submit function returns."""
+
+    def write_file(data: dict[str, Any]) -> Path:
+        path = tmp_path / "settings.txt"
+        path.write_text(str(data))
+        return path
+
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+        render_kwargs={"submit_fn": write_file},
+    )
+
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == tmp_path / "settings.txt"
+    assert (tmp_path / "settings.txt").read_text() == "{'xs': ['a']}"
+
+
+def test_render_wizard__formless_saved_with_extra_arguments__passes_them_to_submit_function(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving a formless wizard passes the caller's extra arguments to the submit function."""
+
+    def capture(data: dict[str, Any], **kwargs: Any) -> dict[str, Any]:
+        return {"data": data, "kwargs": kwargs}
+
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+        render_kwargs={"submit_fn": capture, "destination": "config.yaml"},
+    )
+
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == {"data": {"xs": ["a"]}, "kwargs": {"destination": "config.yaml"}}
+
+
+def test_render_wizard__formless_saved_without_submit_function__returns_values(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving a formless wizard without a submit function returns the current values."""
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+    )
+
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == {"xs": ["a"]}
+
+
+def test_render_wizard__formless_collections_saved__returns_their_values(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving a formless wizard returns list, set, tuple and dict values."""
+    app = run_wizard(
+        object_spec(
+            {
+                "xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]},
+                "tags": {"type": "array", "uniqueItems": True, "items": {"type": "integer"}, "default": [1, 2]},
+                "pair": {
+                    "type": "array",
+                    "prefixItems": [{"type": "integer"}, {"type": "string"}],
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "default": [3, "x"],
+                },
+                "counts": {"type": "object", "additionalProperties": {"type": "integer"}, "default": {"a": 1}},
+            }
+        ),
+        render="render_wizard",
+    )
+
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == {"xs": ["a"], "tags": {1, 2}, "pair": (3, "x"), "counts": {"a": 1}}
+
+
+def test_render_wizard__formless_additional_properties_saved__returns_entry(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving a formless wizard returns an entered additional property."""
+    app = run_wizard(
+        object_spec({"name": {"type": "string", "default": "x"}}, additionalProperties={"type": "integer"}),
+        render="render_wizard",
+    )
+
+    add_item_button(app).click().run()
+    app.number_input[0].set_value(5).run()
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == {"name": "x", "new_item_0": 5}
+
+
+def test_render_wizard__formless_nested_collection_saved__returns_nested_values(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving a formless wizard returns a collection nested in an object."""
+    app = run_wizard(
+        object_spec(
+            {
+                "db": {
+                    "type": "object",
+                    "properties": {"hosts": {"type": "array", "items": {"type": "string"}, "default": ["a"]}},
+                }
+            }
+        ),
+        render="render_wizard",
+    )
+
+    save_button(app).click().run()
+
+    assert app.session_state["result"] == {"db": {"hosts": ["a"]}}
+
+
+def test_render_wizard__formless_clearing_enabled__shows_schema_default_on_next_run(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving with clearing enabled shows the schema default on the next run."""
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+    )
+
+    app.text_input[0].set_value("changed").run()
+    save_button(app).click().run()
+    app.run()
+
+    assert [field.value for field in app.text_input] == ["a"]
+
+
+def test_render_wizard__formless_clearing_disabled__keeps_entered_value(
+    run_wizard: Callable[..., "AppTest"],
+) -> None:
+    """Test that saving with clearing disabled keeps the value the user entered."""
+    app = run_wizard(
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["a"]}}),
+        render="render_wizard",
+        render_kwargs={"clear_on_submit": False},
+    )
+
+    app.text_input[0].set_value("changed").run()
+    save_button(app).click().run()
+    app.run()
+
+    assert [field.value for field in app.text_input] == ["changed"]
+
+
+def test_render_wizard__formless_two_wizards__clearing_one_keeps_the_other_values(
+    run_app: Callable[..., "AppTest"],
+) -> None:
+    """Test that clearing one wizard after Save does not clear another wizard on the page."""
+    app = run_app(
+        two_formless_wizards_app,
+        object_spec({"xs": {"type": "array", "items": {"type": "string"}, "default": ["initial"]}}),
+    )
+
+    app.text_input[0].set_value("entered in a").run()
+    app.text_input[1].set_value("entered in b").run()
+    save_button(app).click().run()
+    app.run()
+
+    assert [field.value for field in app.text_input] == ["initial", "entered in b"]
 
 
 def test_warning__title_and_message__shows_bold_title_then_message(run_wizard: Callable[..., "AppTest"]) -> None:

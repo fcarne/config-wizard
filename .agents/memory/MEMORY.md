@@ -1,2 +1,3 @@
 - [Commit messages](feedback-commit-messages.md) — subject line only, no body, no Co-Authored-By
+- [Git workflow](feedback-git-workflow.md) — commit, push and open a pull request without being asked again
 - [OpenSpec baseline](project-openspec-baseline.md) — baseline change merged in PR #1, apply and retire DESIGN.md next
