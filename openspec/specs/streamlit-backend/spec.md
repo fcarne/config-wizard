@@ -21,11 +21,53 @@ For schemas without sequence, dict or additional-properties fields, the Streamli
 - **THEN** the form shows `AppSettings` as a subheader and a `Save` button
 
 ### Requirement: Formless rendering
-The Streamlit wizard SHALL support rendering the schema directly into the page without a form, returning the current values on every rerun. This is the mode that supports sequence, dict and additional-properties fields.
+The Streamlit wizard SHALL render a schema directly into the page without a form when its fields include a sequence, dict or additional-properties field, including through a nested object or any union alternative. Rendering the schema without the submit action SHALL return the current values on every rerun.
 
 #### Scenario: Live values
 - **WHEN** the schema is rendered without a form and the user changes a field
 - **THEN** the next rerun returns the updated value
+
+#### Scenario: Every collection kind
+- **WHEN** a schema has list, set, tuple, dict and additional-properties fields and the wizard is rendered
+- **THEN** the page renders without a form and no form restriction error occurs
+
+#### Scenario: Nested collection
+- **WHEN** a nested object property contains a list field and the wizard is rendered
+- **THEN** the page renders without a form
+
+#### Scenario: Collection in a union alternative
+- **WHEN** a union has a scalar alternative and an alternative containing a list, and the wizard is rendered with the scalar alternative selected
+- **THEN** the page renders without a form, so selecting the list alternative cannot fail
+
+### Requirement: Formless submission
+In formless mode, the Streamlit wizard SHALL show a submit button labelled `Save` by default, SHALL return nothing until it is pressed, and on press SHALL pass the current values and any extra caller arguments to the submit function and return its result. Without a submit function it SHALL return the current values.
+
+#### Scenario: Not yet saved
+- **WHEN** a formless wizard is displayed and the user has not pressed `Save`
+- **THEN** the wizard returns nothing
+
+#### Scenario: Saved with a submit function
+- **WHEN** the user presses `Save` and the caller supplied a submit function that returns a path
+- **THEN** the wizard returns that path
+
+#### Scenario: Extra arguments
+- **WHEN** the user presses `Save` and the caller supplied extra arguments with the submit function
+- **THEN** the submit function receives the current values and those arguments
+
+#### Scenario: Saved without a submit function
+- **WHEN** the user presses `Save` without a submit function
+- **THEN** the wizard returns the current values as a mapping
+
+### Requirement: Formless clearing
+When clearing on submit is enabled, the Streamlit wizard SHALL clear its stored values and widget state after a formless submission returns, so the next run shows the schema defaults; when it is disabled, the submitted values SHALL remain.
+
+#### Scenario: Clearing enabled
+- **WHEN** a formless wizard with a default value is saved with clearing on submit enabled and the page reruns
+- **THEN** the field shows the schema default again
+
+#### Scenario: Clearing disabled
+- **WHEN** a formless wizard is saved with clearing on submit disabled and the page reruns
+- **THEN** the field keeps the value the user entered
 
 ### Requirement: Common field presentation
 For every field widget, the Streamlit wizard SHALL use the property title as label, the description as help text (except for collection items), the schema `default` as initial value, the first of `examples` (or `example`) as placeholder, and SHALL disable the widget when the property is `readOnly`.
@@ -118,20 +160,35 @@ The Streamlit wizard SHALL render a dict property as rows of key text field and 
 - **THEN** two rows `a`=1 and `b`=2 are shown and `{"a": 1, "b": 2}` is returned
 
 ### Requirement: Object fields
-The Streamlit wizard SHALL render an object property as a titled group containing each of its properties in declaration order, followed by an additional-properties section when the object allows them.
+
+The Streamlit wizard SHALL render an object property as a titled group containing each of its properties in declaration order, followed by an additional-properties section when the object allows them. When the object declares a default, each property whose value has not been entered starts from the matching entry of that default, overriding the property's own default.
 
 #### Scenario: Nested group
+
 - **WHEN** an object property `db` with fields `host` and `port` is rendered
 - **THEN** a `Db` heading followed by `Host` and `Port` fields is shown
 
+#### Scenario: Object default fills fields
+
+- **WHEN** an object property `db` with fields `host` and `port` has default `{"host": "example.org"}`
+- **THEN** the `Host` field shows `example.org` and the `Port` field shows its own default
+
 ### Requirement: Union fields
+
 The Streamlit wizard SHALL render a union as a selector of its alternatives, labelled by alternative title or else type and format, and render the selected alternative below. A default preselects the alternative whose discriminator value matches it, or for plain unions the first alternative the default validates against.
 
 #### Scenario: Discriminated default
+
 - **WHEN** a discriminated union on `type` has a default whose `type` is `B`
 - **THEN** the alternative whose `type` is `B` is preselected and its `type` field shows `B`
 
+#### Scenario: Discriminated default fills fields
+
+- **WHEN** a discriminated union on `type` has a default whose `type` is `B` and `age` is `7`
+- **THEN** the alternative whose `type` is `B` is preselected and its fields show `Type=B` and `Age=7`
+
 #### Scenario: Optional integer
+
 - **WHEN** a property is `anyOf` integer and null
 - **THEN** a selector offers `integer` and `null`
 

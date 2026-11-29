@@ -821,14 +821,22 @@ class StreamlitSettingsWizard(SettingsWizardBackend):
         # Developer notes:
         #  Schemas mapped to objects must have `properties` defined.
         property_schema: ResolvedSchema
+        object_default = parent_property_schema.default
         for property_key, property_schema in parent_property_schema.properties.items():  # ty: ignore[missing-union-attribute]
-            if not property_schema.title:
-                property_schema.title = to_title_case(property_key)
+            # Seed each field from the object default when one is declared, so an
+            # object default such as `Db(host="example.org")` fills its fields and
+            # overrides a field's own default. Fields absent from the object default
+            # keep their own default.
+            field_schema = deepcopy(property_schema)
+            if isinstance(object_default, MutableMapping) and property_key in object_default:
+                field_schema.default = object_default[property_key]
+            if not field_schema.title:
+                field_schema.title = to_title_case(property_key)
             full_property_key = f"{parent_property_key}{KEY_SEPARATOR}{property_key}"
 
             value = self._render_property(
                 property_key=full_property_key,
-                property_schema=property_schema,
+                property_schema=field_schema,
                 required=property_key in (parent_property_schema.required or set()),
                 is_item=is_item,
                 container=container,

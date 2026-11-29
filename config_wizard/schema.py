@@ -105,10 +105,21 @@ class SettingsSchema(Schema):
             if isinstance(obj, dict):
                 if "$ref" in obj:
                     ref_key = obj["$ref"].split("/")[-1]
-                    if ref_key in ref_map:
-                        return _resolve(ref_map[ref_key])
+                    if ref_key not in ref_map:
+                        raise KeyError(f"Reference '{ref_key}' not found in ref_map.")
 
-                    raise KeyError(f"Reference '{ref_key}' not found in ref_map.")
+                    # Inline the referenced definition, then carry any sibling keys
+                    # (notably `default`) from the referencing node onto it. A bare
+                    # `$ref` node keeps the definition unchanged; sibling keys win on
+                    # conflict so an object default supplied at the reference site is
+                    # preserved and reaches backends that walk the resolved schema.
+                    resolved = _resolve(ref_map[ref_key])
+                    siblings = {k: _resolve(v) for k, v in obj.items() if k != "$ref"}
+                    if siblings and isinstance(resolved, dict):
+                        resolved = {**resolved, **siblings}
+                    elif siblings:
+                        resolved = siblings
+                    return resolved
 
                 return {k: _resolve(v) for k, v in obj.items()}
 
