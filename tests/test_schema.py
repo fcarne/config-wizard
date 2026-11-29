@@ -212,6 +212,20 @@ def test_resolve_ref__no_ref_map__raises_value_error() -> None:
         schema.resolve_refs()
 
 
+def test_resolve_ref__no_map_and_no_ref__resolves_successfully(
+    valid_openapi_spec: dict,
+) -> None:
+    """Test that a schema without $defs or $ref resolves without a reference map."""
+
+    spec = valid_openapi_spec
+
+    schema = SettingsSchema.from_spec(spec)
+
+    resolved_schema = schema.resolve_refs()
+
+    assert isinstance(resolved_schema, ResolvedSettingsSchema)
+
+
 def test_resolve_ref__circular_ref__raises_value_error() -> None:
     """Test that resolve_refs raises a ValueError for circular references."""
 

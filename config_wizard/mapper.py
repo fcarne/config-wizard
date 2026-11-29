@@ -84,6 +84,13 @@ def property_to_input_type(prop: Schema) -> InputType:
     if prop.anyOf or prop.oneOf:
         return InputType.UNION
 
+    # A single constant value (emitted for a single-value `Literal`) is fixed:
+    # classify as enum with that single option so the single-option shortcut
+    # returns the constant without rendering a widget.
+    if prop.const is not None:
+        prop.enum = [prop.const]
+        return InputType.ENUM
+
     # TODO: We are not handling `allOf` here, which might be needed in the future.
 
     match prop.type:
@@ -101,6 +108,16 @@ def property_to_input_type(prop: Schema) -> InputType:
                     return InputType.IPV4
                 case "ipv6":
                     return InputType.IPV6
+                case "date":
+                    return InputType.DATE
+                case "date-time":
+                    return InputType.DATETIME
+                case "time":
+                    return InputType.TIME
+                case "duration":
+                    return InputType.DURATION
+                case "path":
+                    return InputType.FILE_PATH
                 case _:
                     return InputType.TEXT
         case "number":
